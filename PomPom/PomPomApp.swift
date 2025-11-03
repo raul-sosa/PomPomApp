@@ -15,6 +15,6 @@ struct PomPomApp: App {
             ContentView()
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: [TaskEntity.self, Item.self, StreakState.self, DailyCheckIn.self])
+        .modelContainer(for: [TaskEntity.self, Item.self, StreakState.self, DailyCheckIn.self, DailyCompletion.self])
     }
 }

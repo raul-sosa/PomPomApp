@@ -185,10 +185,8 @@ struct TimerView: View {
                 HStack(spacing: 30) {
                     ControlBarButton(iconName: "lock.fill", text: "Strict Mode", isSelected: $manager.isStrictMode) {
                         if manager.isStrictMode {
-                            // Si ya estaba activo, desactivamos sin pedir confirmación
                             manager.isStrictMode = false
                         } else {
-                            // Pedir confirmación antes de activarlo
                             showStrictModeAlert = true
                         }
                     }
@@ -209,7 +207,20 @@ struct TimerView: View {
         .onAppear {
             // Guardar automáticamente cuando una sesión de Focus termine
             manager.onSessionCompleted = {
+                // Persistir cambios de TaskEntity
                 try? context.save()
+
+                // Registrar DailyCompletion para el calendario
+                let today = DailyCompletion.normalizeToMidnight(Date())
+                let fetch = FetchDescriptor<DailyCompletion>()
+                if let existing = try? context.fetch(fetch).first(where: { DailyCompletion.normalizeToMidnight($0.date) == today }) {
+                    // Ya existe, no hacemos nada
+                    _ = existing // mantener referencia para el compilador
+                } else {
+                    let entry = DailyCompletion(date: today)
+                    context.insert(entry)
+                    try? context.save()
+                }
             }
 
             requestNotificationPermission()

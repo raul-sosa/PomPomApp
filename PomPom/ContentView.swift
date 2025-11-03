@@ -1,15 +1,10 @@
-//
-//  ContentView.swift
-//  PomPom
-//
-//  Created by Raul Sosa on 03/11/25.
-//
 import SwiftUI
 import SwiftData
 
 struct ContentView: View {
+    @StateObject private var appState = AppState()
+
     init() {
-        // Personalizar UITabBar para modo oscuro
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
         appearance.backgroundColor = UIColor.black
@@ -27,30 +22,35 @@ struct ContentView: View {
     }
 
     var body: some View {
-        TabView {
-            // Pestaña 1: Temporizador (la vista principal)
-            TimerView()
-                .tabItem {
-                    Image(systemName: "timer")
-                    Text("Timer")
-                }
+        ZStack {
+            TabView {
+                TimerView()
+                    .tabItem {
+                        Image(systemName: "timer")
+                        Text("Timer")
+                    }
 
-            // Pestaña 2: Bosque (Tu jardín digital)
-            ForestView()
-                .tabItem {
-                    Image(systemName: "leaf.fill")
-                    Text("Forest")
-                }
+                ForestView()
+                    .tabItem {
+                        Image(systemName: "leaf.fill")
+                        Text("Forest")
+                    }
 
-            // Pestaña 3: Estadísticas y Tareas
-            StatsView()
-                .tabItem {
-                    Image(systemName: "chart.bar.xaxis")
-                    Text("Stats")
-                }
+                StatsView()
+                    .tabItem {
+                        Image(systemName: "chart.bar.xaxis")
+                        Text("Stats")
+                    }
+            }
+            .environmentObject(appState)
+            .preferredColorScheme(.dark)
+            .background(Color.black)
+
+            if appState.hideTabs {
+                // Overlay que bloquea interacción con la TabBar (y toda la UI si quieres)
+                Color.black.opacity(0.001).ignoresSafeArea() // bloquea taps
+            }
         }
-        .preferredColorScheme(.dark) // redundante con el App, pero asegura el esquema aquí también
-        .background(Color.black)     // fondo oscuro detrás del TabView
     }
 }
 
@@ -58,4 +58,3 @@ struct ContentView: View {
     ContentView()
         .modelContainer(for: Item.self, inMemory: true)
 }
-

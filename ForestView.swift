@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 struct ForestView: View {
 
@@ -14,6 +15,10 @@ struct ForestView: View {
     @Query(sort: \TaskEntity.createdAt, order: .reverse) private var tasks: [TaskEntity]
     @Query private var streakStates: [StreakState]
     @Query private var checkIns: [DailyCheckIn]
+    @Query private var completions: [DailyCompletion]
+
+    @State private var showPaywall: Bool = false
+    @State private var notificationsEnabled: Bool = false
 
     private var streak: StreakState {
         if let s = streakStates.first { return s }
@@ -29,10 +34,7 @@ struct ForestView: View {
 
     // Barra "g"
     private let maxProgress: Double = 600
-    private var currentProgress: Double {
-        // 1 sesión = 40g (ajustable)
-        Double(totalSessions) * 40.0
-    }
+    private var currentProgress: Double { Double(totalSessions) * 40.0 }
 
     // Calendario
     @State private var currentMonth: Date = Date()
@@ -79,6 +81,13 @@ struct ForestView: View {
             .toolbarBackground(Color.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .background(Color.black.ignoresSafeArea())
+            .onAppear {
+                refreshNotificationAuthorizationStatus()
+            }
+            .sheet(isPresented: $showPaywall) {
+                PaywallView()
+                    .preferredColorScheme(.dark)
+            }
         }
     }
 
@@ -135,6 +144,36 @@ struct ForestView: View {
                 .bold()
                 .foregroundStyle(.white)
                 .padding(.bottom, 4)
+
+            // Recordatorios diarios (notificaciones locales)
+            activityCard {
+                HStack(spacing: 12) {
+                    Image(systemName: "bell.badge")
+                        .font(.title3)
+                        .foregroundStyle(.yellow)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Daily reminders")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Text(notificationsEnabled ? "Reminders are ON" : "Get a daily reminder to use the app")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    Spacer()
+                    Button {
+                        toggleDailyReminders()
+                    } label: {
+                        Text(notificationsEnabled ? "Turn off" : "Enable")
+                            .font(.subheadline).bold()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.white.opacity(0.12))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
 
             // Daily login
             activityCard {
@@ -195,10 +234,10 @@ struct ForestView: View {
                 }
             }
 
-            // Calendario mensual
+            // Calendario mensual con marcadores de check-in y completions
             calendarCard
 
-            // Protectores: usar/obtener
+            // Protectores: interfaz de cobro ficticia
             activityCard {
                 HStack(spacing: 12) {
                     Image(systemName: "shield")
@@ -208,15 +247,13 @@ struct ForestView: View {
                         Text("Streak protectors")
                             .font(.headline)
                             .foregroundStyle(.white)
-                        Text("Use a protector to prevent losing your streak if you miss a day.")
+                        Text("Just for fun: open a fake checkout to get a protector.")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer()
                     Button {
-                        // Obtener un protector (placeholder de recompensa)
-                        streak.availableProtectors += 1
-                        try? context.save()
+                        showPaywall = true
                     } label: {
                         Text("Get one")
                             .font(.subheadline).bold()
@@ -307,12 +344,17 @@ struct ForestView: View {
                             let date = dateForDay(day, in: currentMonth)
                             let normalized = DailyCheckIn.normalizeToMidnight(date, calendar: calendar)
                             let checked = checkIns.contains { DailyCheckIn.normalizeToMidnight($0.date, calendar: calendar) == normalized }
+                            let completed = completions.contains { DailyCompletion.normalizeToMidnight($0.date, calendar: calendar) == normalized }
 
                             Text("\(day)")
                                 .font(.caption)
                                 .frame(maxWidth: .infinity, minHeight: 28)
                                 .padding(6)
-                                .background(checked ? Color.green.opacity(0.3) : Color.white.opacity(0.08))
+                                .background(checked ? (completed ? Color.green.opacity(0.6) : Color.green.opacity(0.3)) : Color.white.opacity(0.08))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .stroke(completed ? Color.yellow.opacity(0.9) : Color.clear, lineWidth: completed ? 2 : 0)
+                                )
                                 .foregroundStyle(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
@@ -323,15 +365,13 @@ struct ForestView: View {
     }
 
     private func makeMonthDays(for month: Date) -> [Int] {
-        // Devuelve una grilla con ceros para offset y días del mes
         let comps = calendar.dateComponents([.year, .month], from: month)
         guard let firstOfMonth = calendar.date(from: comps),
               let range = calendar.range(of: .day, in: .month, for: firstOfMonth)
         else { return [] }
 
-        let firstWeekdayIndex = calendar.component(.weekday, from: firstOfMonth) // 1=Sunday... con firstWeekday=2 mostramos offset
-        // Calcular desplazamiento: con lunes como primer día, mapear weekday a índice 0..6 empezando en lunes
-        let weekdayMapped = (firstWeekdayIndex + 5) % 7 // Sunday->6, Monday->0, ...
+        let firstWeekdayIndex = calendar.component(.weekday, from: firstOfMonth)
+        let weekdayMapped = (firstWeekdayIndex + 5) % 7 // Monday=0
         let padding = Array(repeating: 0, count: weekdayMapped)
         return padding + Array(range)
     }
@@ -343,45 +383,86 @@ struct ForestView: View {
     }
 
     private func handleDailyCheckIn() {
-        // Si ya se marcó hoy, no hacemos nada
         guard !hasCheckedToday else { return }
 
-        // Verificar continuidad: si ayer no se marcó
         if !hasCheckedYesterday, streak.currentStreak > 0 {
             if streak.availableProtectors > 0 {
-                // Usar protector automáticamente
                 streak.availableProtectors -= 1
             } else {
-                // Rompe racha
                 streak.currentStreak = 0
             }
         }
 
-        // Marcar hoy
         let entry = DailyCheckIn(date: today)
         context.insert(entry)
 
-        // Actualizar racha
         streak.currentStreak += 1
         streak.bestStreak = max(streak.bestStreak, streak.currentStreak)
         streak.lastCheckInDate = today
 
         try? context.save()
     }
+
+    // MARK: - Notificaciones diarias
+
+    private func refreshNotificationAuthorizationStatus() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                notificationsEnabled = (settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional)
+            }
+        }
+    }
+
+    private func toggleDailyReminders() {
+        if notificationsEnabled {
+            // “Apagar”: no hay API para desprogramar todo fácilmente sin llevar IDs; como ejemplo, borramos pendientes
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            notificationsEnabled = false
+        } else {
+            requestNotificationPermission { granted in
+                if granted {
+                    scheduleDailyReminder()
+                    notificationsEnabled = true
+                }
+            }
+        }
+    }
+
+    private func requestNotificationPermission(completion: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
+            DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
+    private func scheduleDailyReminder(at hour: Int = 9, minute: Int = 0) {
+        let content = UNMutableNotificationContent()
+        content.title = "Time to grow your forest"
+        content.subtitle = "Open PomPom and complete a session today."
+        content.sound = .default
+
+        var dateComponents = DateComponents()
+        dateComponents.hour = hour
+        dateComponents.minute = minute
+
+        let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents, repeats: true)
+        let request = UNNotificationRequest(identifier: "daily.reminder.pompom", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
+    }
 }
 
 #Preview {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: TaskEntity.self, StreakState.self, DailyCheckIn.self, configurations: config)
+    let container = try! ModelContainer(for: TaskEntity.self, StreakState.self, DailyCheckIn.self, DailyCompletion.self, configurations: config)
     let context = container.mainContext
 
     // Datos de ejemplo
     let t1 = TaskEntity(title: "Study", completedSessions: 5)
     let t2 = TaskEntity(title: "Design", completedSessions: 8)
     context.insert(t1); context.insert(t2)
-    let s = StreakState(currentStreak: 3, bestStreak: 7, lastCheckInDate: Date())
+    let s = StreakState(currentStreak: 3, bestStreak: 7, lastCheckInDate: Date(), availableProtectors: 1)
     context.insert(s)
     context.insert(DailyCheckIn(date: Date()))
+    context.insert(DailyCompletion(date: Date()))
 
     return ForestView()
         .environment(\.modelContext, context)

@@ -30,10 +30,14 @@ struct WhiteNoiseView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text("White Noise")
                     .font(.largeTitle).bold()
+                    .foregroundStyle(.white)
 
+                // Volumen
                 sectionCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Volume").font(.headline)
+                        Text("Volume")
+                            .font(.headline)
+                            .foregroundStyle(.white)
                         HStack {
                             Image(systemName: "speaker.fill")
                             Slider(value: $volume, in: 0...1, step: 0.01) { _ in
@@ -42,27 +46,42 @@ struct WhiteNoiseView: View {
                             .tint(.white)
                             Image(systemName: "speaker.wave.3.fill")
                         }
+                        .foregroundStyle(.white)
                     }
                 }
 
+                // Sonidos
                 sectionCard {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Sounds")
                             .font(.headline)
+                            .foregroundStyle(.white)
                             .padding(.bottom, 4)
 
                         ForEach(availableSounds, id: \.self) { sound in
                             HStack {
                                 Text(sound)
+                                    .foregroundStyle(.white)
                                 Spacer()
                                 if selectedSound == sound {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.red)
+                                        .foregroundStyle(.white) // Marca blanca para seguir el estilo
                                 }
                             }
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                selectedSound == sound
+                                ? Color.white.opacity(0.10) // Resalta la opción activa de forma sutil
+                                : Color.clear
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
-                            .onTapGesture { selectSound(sound) }
+                            .onTapGesture {
+                                selectSound(sound)
+                            }
+
                             Divider().background(Color.white.opacity(0.1))
                         }
                     }
@@ -70,6 +89,7 @@ struct WhiteNoiseView: View {
 
                 Spacer()
 
+                // Botón Confirm con estilo global (blanco/negro)
                 Button(action: {
                     if selectedSound == "None" { audioPlayer?.stop() }
                     dismiss()
@@ -78,9 +98,10 @@ struct WhiteNoiseView: View {
                         .font(.headline)
                         .padding()
                         .frame(maxWidth: .infinity)
-                        .background(Color.red)
-                        .foregroundStyle(.white)
+                        .background(Color.white)
+                        .foregroundStyle(.black)
                         .clipShape(Capsule())
+                        .shadow(radius: 10)
                 }
             }
             .padding(24)
@@ -88,7 +109,15 @@ struct WhiteNoiseView: View {
             .background(Color.black.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }.foregroundStyle(.white)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(Color.white.opacity(0.1))
+                            .clipShape(Circle())
+                    }
                 }
             }
             .toolbarBackground(Color.black, for: .navigationBar)
